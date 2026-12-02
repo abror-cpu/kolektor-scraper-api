@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kolektor — Web Scraping &amp; Data Collection</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ededed' stroke-width='1.5'%3E%3Crect x='2' y='2.5' width='12' height='3.5' rx='1'/%3E%3Crect x='2' y='8' width='12' height='5.5' rx='1'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="mode-landing">
+  <div class="grain-layer" aria-hidden="true"></div>
+
+  <!-- =====================================================================
+       PUBLIC LANDING STAGE — WEB SCRAPING & DATA COLLECTION HERO
+       ===================================================================== -->
+  <div class="landing-experience" id="landingExperience">
+    <div class="arch-guides" aria-hidden="true"></div>
+
+    <header class="landing-topbar" id="landingTopbar">
+      <div class="landing-topbar-inner">
+        <a href="#top" class="brand-link" id="landingBrandLink">
+          <span class="brand-glyph" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="2.5" width="12" height="3.5" rx="1"/>
+              <rect x="2" y="8" width="12" height="5.5" rx="1"/>
+              <circle cx="4.5" cy="4.25" r="0.75" fill="currentColor" stroke="none"/>
+            </svg>
+          </span>
+          <span>Kolektor</span>
+        </a>
+
+        <nav class="landing-nav-pill" aria-label="Navigasi utama">
+          <a href="#fitur-utama" class="landing-nav-link">Cara kerja</a>
+          <button type="button" class="landing-nav-link" data-jump-view="reader">Salin konten</button>
+          <button type="button" class="landing-nav-link" data-jump-view="schedules">Penjadwalan</button>
+          <button type="button" class="landing-nav-link" data-jump-view="database">Database</button>
+        </nav>
+
+        <div class="landing-nav-actions">
+          <button type="button" class="pill-cta" id="btnNavOpenConsole">
+            <span>Buka dashboard</span>
+            <svg class="pill-cta-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M3.5 8h9M8.5 4l4 4-4 4"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero-stage" id="top">
+      <div class="hero-media-plate">
+        <img
+          src="hero-optics.jpg"
+          alt="Prisma kaca optik dan lensa sejajar yang menyaring berkas cahaya baur menjadi garis-garis data teratur"
+          class="hero-backdrop-img"
+          id="heroBackdropImg"
+          width="1920"
+          height="1080"
+          fetchpriority="high"
+        >
+      </div>
+
+      <div class="hero-inner">
+        <div class="hero-copy-col">
+          <h1 class="hero-headline anim-1">
+            <span class="hero-headline-line">Kumpulkan dan bersihkan</span>
+            <span class="hero-headline-line">data dari website <span class="serif-accent">publik</span></span>
+          </h1>
+
+          <p class="hero-subhead anim-2">
+            Ambil data dari situs yang mengizinkan scraping, bersihkan teks serta angka mentah secara otomatis, simpan hasilnya ke database, dan jadwalkan pengambilan berkala
+          </p>
+
+          <form class="hero-QuickBar anim-3" id="heroQuickForm">
+            <input
+              type="url"
+              id="heroQuickUrl"
+              class="hero-QuickBar-input"
+              placeholder="Masukkan alamat URL halaman web"
+              aria-label="Alamat URL halaman web"
+              required
+            >
+            <button type="submit" class="hero-QuickBar-btn">Ekstrak sekarang</button>
+          </form>
+
+          <div class="hero-secondary-row anim-4">
+            <button type="button" class="hero-text-action" id="btnHeroOpenConsole">
+              <span>Kelola sumber, jadwal, dan database</span>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M3.5 8h9M8.5 4l4 4-4 4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Rising Live Product Workbench Below the Hero Scene -->
+    <section class="hero-rising-wrap">
+      <div class="hero-pipeline-card anim-4" aria-label="Pratinjau ekstraksi dan penyimpanan data langsung">
+        <div class="pipeline-card-top">
+          <div class="pipeline-stage-tabs" role="tablist">
+            <button type="button" class="pipeline-tab is-active" data-hero-tab="clean">Data bersih tersimpan</button>
+            <button type="button" class="pipeline-tab" data-hero-tab="raw">Data mentah awal</button>
+            <button type="button" class="pipeline-tab" data-hero-tab="db">Ringkasan database</button>
+          </div>
+          <span class="status-badge badge-ok">
+            <span class="status-dot is-ok"></span>robots.txt terverifikasi
+          </span>
+        </div>
+
+        <div class="pipeline-pane is-visible" id="heroPane-clean">
+          <div class="pipeline-flow-strip">
+            <span class="flow-step"><i class="status-dot is-live"></i>Ambil halaman web</span>
+            <span class="flow-sep">→</span>
+            <span class="flow-step">Bersihkan teks &amp; angka</span>
+            <span class="flow-sep">→</span>
+            <span class="flow-step">Simpan ke SQLite</span>
+          </div>
+          <div class="hero-clean-list" id="heroLiveItemsList"></div>
+        </div>
+
+        <div class="pipeline-pane" id="heroPane-raw">
+          <pre class="code-block" id="heroRawSnippetPre"></pre>
+        </div>
+
+        <div class="pipeline-pane" id="heroPane-db">
+          <div class="telemetry-metrics four-metrics">
+            <div class="telemetry-stat">
+              <span class="telemetry-num" id="heroStatItems">0</span>
+              <span class="telemetry-lbl">Data bersih tersimpan</span>
+            </div>
+            <div class="telemetry-stat">
+              <span class="telemetry-num" id="heroStatSources">0</span>
+              <span class="telemetry-lbl">Sumber diizinkan</span>
+            </div>
+            <div class="telemetry-stat">
+              <span class="telemetry-num" id="heroStatCleaned">0</span>
+              <span class="telemetry-lbl">Field dibersihkan</span>
+            </div>
+            <div class="telemetry-stat">
+              <span class="telemetry-num" id="heroStatSchedules">0</span>
+              <span class="telemetry-lbl">Jadwal aktif</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pipeline-card-foot">
+          <span class="mono-muted" id="heroPipelineFootMeta">Terhubung langsung ke database lokal</span>
+          <button type="button" class="btn-text" data-jump-view="database">Buka database &amp; ekspor →</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="landing-showcase" id="fitur-utama">
+      <div class="showcase-header">
+        <div>
+          <h2 class="showcase-title">Empat tahapan dalam satu alur otomatis</h2>
+        </div>
+        <p class="showcase-caption">
+          Dirancang agar pengumpulan data web berjalan tertib terhadap pemilik situs dan menghasilkan dataset yang langsung siap dipakai
+        </p>
+      </div>
+
+      <div class="pillars-grid four-cols">
+        <article class="pillar-card">
+          <span class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M8 2L3 4.2v3.6c0 3.2 2.1 5.5 5 6.2 2.9-.7 5-3 5-6.2V4.2L8 2z"/>
+              <path d="M5.8 8.2l1.5 1.5 3-3.2"/>
+            </svg>
+          </span>
+          <h3 class="pillar-title">Patuh izin scraping</h3>
+          <p class="pillar-desc">Memverifikasi berkas robots.txt dan jeda Crawl-delay secara otomatis sebelum mengambil halaman maupun paginasi.</p>
+        </article>
+
+        <article class="pillar-card">
+          <span class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/>
+            </svg>
+          </span>
+          <h3 class="pillar-title">Pembersihan data</h3>
+          <p class="pillar-desc">Menghapus tag HTML, iklan, spasi berlebih, parameter pelacak URL, mengonversi angka harga, dan menyaring duplikat.</p>
+        </article>
+
+        <article class="pillar-card">
+          <span class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <ellipse cx="8" cy="3.8" rx="5.5" ry="2"/>
+              <path d="M2.5 3.8v4.2c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V3.8"/>
+              <path d="M2.5 8v4.2c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V8"/>
+            </svg>
+          </span>
+          <h3 class="pillar-title">Penyimpanan database</h3>
+          <p class="pillar-desc">Menyimpan data mentah dan data bersih ke database SQLite dengan pencarian cepat serta ekspor ke CSV, JSON, dan JSONL.</p>
+        </article>
+
+        <article class="pillar-card">
+          <span class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="8" cy="8.5" r="5.5"/>
+              <path d="M8 5.5v3.2l2.2 1.3M6 1.8h4"/>
+            </svg>
+          </span>
+          <h3 class="pillar-title">Penjadwalan berkala</h3>
+          <p class="pillar-desc">Menjalankan pengambilan data secara terjadwal di latar belakang menggunakan interval menit ataupun ekspresi Cron.</p>
+        </article>
+      </div>
+    </section>
+
+    <footer class="landing-footer">
+      <div class="landing-footer-inner">
+        <span>Kolektor — Platform Web Scraping &amp; Data Collection</span>
+        <button type="button" class="btn-text" id="btnFooterOpenConsole">Buka dashboard →</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =====================================================================
+       CONSOLE WORKSPACE
+       ===================================================================== -->
+  <div class="app-shell" id="consoleShell">
+    <aside class="sidebar" aria-label="Navigasi konsol">
+      <div>
+        <div class="brand-row">
+          <button type="button" class="brand-row-left" id="btnBackToLanding" title="Kembali ke halaman depan">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="2" y="2.5" width="12" height="3.5" rx="1"/>
+                <rect x="2" y="8" width="12" height="5.5" rx="1"/>
+                <circle cx="4.5" cy="4.25" r="0.75" fill="currentColor" stroke="none"/>
+              </svg>
+            </span>
+            <span class="brand-name">Kolektor</span>
+          </button>
+          <button type="button" class="btn-text" id="btnSwitchLandingSmall">Beranda</button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-section-label">Pengumpulan</div>
+
+          <button type="button" class="nav-item is-active" data-view="overview">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="2" y="2" width="5" height="5" rx="1"/>
+                <rect x="9" y="2" width="5" height="5" rx="1"/>
+                <rect x="2" y="9" width="5" height="5" rx="1"/>
+                <rect x="9" y="9" width="5" height="5" rx="1"/>
+              </svg>
+            </span>
+            <span class="nav-label">Ringkasan</span>
+          </button>
+
+          <button type="button" class="nav-item" data-view="reader">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="2" width="10" height="12" rx="1.2"/>
+                <path d="M5.5 5.2h5M5.5 8h5M5.5 10.8h3.2"/>
+              </svg>
+            </span>
+            <span class="nav-label">Salin konten cepat</span>
+          </button>
+
+          <button type="button" class="nav-item" data-view="sources">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7"/>
+              </svg>
+            </span>
+            <span class="nav-label">Sumber &amp; pembersihan</span>
+            <span class="nav-count" id="navCountSources">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-view="schedules">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="8" cy="8.5" r="5.5"/>
+                <path d="M8 5.5v3.2l2.2 1.3M6 1.8h4"/>
+              </svg>
+            </span>
+            <span class="nav-label">Penjadwalan</span>
+            <span class="nav-count" id="navCountSchedules">0</span>
+          </button>
+
+          <div class="nav-section-label">Penyimpanan &amp; izin</div>
+
+          <button type="button" class="nav-item" data-view="database">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <ellipse cx="8" cy="3.8" rx="5.5" ry="2"/>
+                <path d="M2.5 3.8v4.2c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V3.8"/>
+                <path d="M2.5 8v4.2c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V8"/>
+              </svg>
+            </span>
+            <span class="nav-label">Database &amp; ekspor</span>
+            <span class="nav-count" id="navCountItems">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-view="robots">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M8 2L3 4.2v3.6c0 3.2 2.1 5.5 5 6.2 2.9-.7 5-3 5-6.2V4.2L8 2z"/>
+                <path d="M5.8 8.2l1.5 1.5 3-3.2"/>
+              </svg>
+            </span>
+            <span class="nav-label">Cek izin robots.txt</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="scheduler-pill" id="schedulerHeart">
+          <span class="status-dot is-live" id="schedulerDot"></span>
+          <div class="scheduler-pill-text">
+            <span id="schedulerStateLabel">Penjadwal aktif</span>
+            <span class="mono-muted" id="dbSizeFooter">Database 0 KB</span>
+          </div>
+        </div>
+        <button type="button" class="btn-text" id="btnSetApiBase" hidden>Atur alamat server API</button>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <div id="toastBanner" class="toast-banner" role="status" aria-live="polite" hidden></div>
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section class="view-section is-visible" id="view-overview">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Ringkasan pengumpulan data</h1>
+            <p class="page-subtitle">Pantau hasil ekstraksi, pembersihan data, dan penyimpanan database</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" id="btnRefreshOverview">Muat ulang</button>
+            <button type="button" class="btn btn-primary" id="btnQuickNewSource">Tambah sumber</button>
+          </div>
+        </header>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <span class="stat-label">Data bersih tersimpan</span>
+            <strong class="stat-figure is-accent" id="statTotalItems">0</strong>
+            <span class="stat-meta" id="statDbInfo">Ukuran berkas 0 KB</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Sumber diizinkan robots.txt</span>
+            <strong class="stat-figure" id="statAllowedSources">0 / 0</strong>
+            <span class="stat-meta" id="statBlockedMeta">0 percobaan diblokir kebijakan</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Field dibersihkan</span>
+            <strong class="stat-figure" id="statTransformed">0</strong>
+            <span class="stat-meta" id="statDroppedMeta">0 baris korup atau duplikat disaring</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Jadwal aktif</span>
+            <strong class="stat-figure" id="statSchedules">0</strong>
+            <span class="stat-meta" id="statRunsTotal">0 total eksekusi tercatat</span>
+          </article>
+        </div>
+
+        <div class="overview-split">
+          <article class="panel chart-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Perbandingan baris mentah dan hasil bersih</h2>
+                <p class="panel-caption">Riwayat eksekusi terakhir berdasarkan validasi skema dan deduplikasi</p>
+              </div>
+              <div class="chart-legend">
+                <span class="legend-item"><i class="legend-swatch swatch-accent"></i>Valid bersih</span>
+                <span class="legend-item"><i class="legend-swatch swatch-neutral"></i>Mentah diekstrak</span>
+              </div>
+            </div>
+            <div class="chart-canvas" id="runsChartContainer"></div>
+          </article>
+
+          <article class="panel breakdown-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Distribusi per sumber</h2>
+                <p class="panel-caption">Jumlah baris bersih per sumber website</p>
+              </div>
+            </div>
+            <div class="source-rank-list" id="sourceBreakdownList"></div>
+          </article>
+        </div>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Riwayat eksekusi</h2>
+              <p class="panel-caption">Klik baris riwayat untuk membuka rincian log pengambilan dan pembersihan</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="runsTable">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Sumber</th>
+                  <th>Pemicu</th>
+                  <th>Status</th>
+                  <th class="num-col">Mentah</th>
+                  <th class="num-col">Tersimpan</th>
+                  <th class="num-col">Disaring</th>
+                  <th class="num-col">Durasi</th>
+                  <th>Waktu mulai</th>
+                </tr>
+              </thead>
+              <tbody id="runsTableBody"></tbody>
+            </table>
+          </div>
+          <div id="runLogDrawer" class="log-viewer" hidden>
+            <div class="log-viewer-head">
+              <span id="runLogTitle" class="log-viewer-title">Log eksekusi</span>
+              <button type="button" class="btn-text" id="btnCloseRunLog">Tutup <span class="keycap">Esc</span></button>
+            </div>
+            <pre id="runLogContent" class="code-block"></pre>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 2: QUICK ARTICLE READER & COPIER -->
+      <section class="view-section" id="view-reader">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Salin konten halaman</h1>
+            <p class="page-subtitle">Ambil isi teks utama dari halaman web tanpa menu navigasi, iklan, atau kode HTML</p>
+          </div>
+        </header>
+
+        <article class="panel">
+          <form id="articleExtractForm">
+            <div class="url-check-row no-mt">
+              <input type="url" id="readerInputUrl" class="input-control mono-input" placeholder="Masukkan alamat URL halaman atau artikel" required>
+              <button type="submit" class="btn btn-primary" id="btnExtractArticle">Ambil isi bersih</button>
+            </div>
+          </form>
+
+          <div id="readerErrorBox" class="inline-feedback mt-16" hidden></div>
+
+          <div id="readerResultPanel" class="reader-result" hidden>
+            <div class="reader-meta-header">
+              <div>
+                <h2 class="reader-article-title" id="readerTitle"></h2>
+                <div class="reader-byline" id="readerByline"></div>
+              </div>
+              <div id="readerRobotsBadge"></div>
+            </div>
+
+            <div class="reader-toolbar">
+              <div class="reader-mode-tabs" role="tablist">
+                <button type="button" class="btn btn-secondary btn-sm is-tab-active" id="tabReaderPlain" data-reader-fmt="plain">Teks bersih</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="tabReaderMd" data-reader-fmt="markdown">Markdown</button>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="btnCopyArticle">Salin teks</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadTxt">Unduh .txt</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadMd">Unduh .md</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSaveArticleDb">Simpan ke database</button>
+              </div>
+            </div>
+
+            <textarea id="readerContentArea" class="reader-textarea" rows="18" readonly aria-label="Isi konten bersih"></textarea>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 3: SOURCES & CLEANING -->
+      <section class="view-section" id="view-sources">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Sumber web dan pembersihan data</h1>
+            <p class="page-subtitle">Kelola daftar website target, skema kolom ekstraksi, dan aturan sanitasi otomatis</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-primary" id="btnOpenSourceEditor">Buat sumber baru</button>
+          </div>
+        </header>
+
+        <article class="panel" id="sourcesListPanel">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Nama sumber</th>
+                  <th>Format</th>
+                  <th>Status robots.txt</th>
+                  <th>Jadwal</th>
+                  <th class="num-col">Data tersimpan</th>
+                  <th class="actions-col">Tindakan</th>
+                </tr>
+              </thead>
+              <tbody id="sourcesTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel editor-panel" id="sourceEditorPanel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title" id="editorHeading">Konfigurasi sumber pengumpulan</h2>
+              <p class="panel-caption">Tentukan alamat URL beserta aturan pengambilan dan pembersihan data</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btnCancelEditor">Tutup <span class="keycap">Esc</span></button>
+          </div>
+
+          <form id="sourceForm" class="editor-form">
+            <input type="hidden" id="srcId" value="">
+
+            <div class="preset-bar">
+              <label for="presetSelect" class="field-label">Template prakonfigurasi</label>
+              <div class="preset-controls">
+                <select id="presetSelect" class="input-control">
+                  <option value="">Pilih konfigurasi contoh bila diperlukan</option>
+                </select>
+                <button type="button" class="btn btn-secondary" id="btnApplyPreset">Gunakan</button>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="srcName" class="field-label">Nama sumber data</label>
+                <input type="text" id="srcName" class="input-control" placeholder="Masukkan nama sumber" required>
+              </div>
+              <div class="form-field">
+                <label for="srcType" class="field-label">Format halaman sumber</label>
+                <select id="srcType" class="input-control">
+                  <option value="auto" selected>Otomatis deteksi (HTML, RSS, atau JSON)</option>
+                  <option value="article">Artikel penuh (Reader Mode)</option>
+                  <option value="html">Halaman HTML (CSS Selector)</option>
+                  <option value="rss">Umpan RSS / Atom XML</option>
+                  <option value="json">Endpoint JSON publik</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="srcUrl" class="field-label">URL target</label>
+              <div class="url-check-row no-mt">
+                <input type="url" id="srcUrl" class="input-control mono-input" placeholder="Masukkan alamat URL website" required>
+                <button type="button" class="btn btn-secondary" id="btnCheckUrlInline">Cek izin robots.txt</button>
+              </div>
+              <div id="inlineRobotsFeedback" class="inline-feedback" hidden></div>
+            </div>
+
+            <div class="form-grid-4" id="htmlSelectorRow">
+              <div class="form-field">
+                <label for="srcItemSelector" class="field-label">Selector kontainer</label>
+                <input type="text" id="srcItemSelector" class="input-control mono-input" placeholder="Kosongkan untuk otomatis">
+              </div>
+              <div class="form-field">
+                <label for="srcNextSelector" class="field-label">Selector halaman lanjut</label>
+                <input type="text" id="srcNextSelector" class="input-control mono-input" placeholder="Opsional">
+              </div>
+              <div class="form-field">
+                <label for="srcMaxPages" class="field-label">Batas halaman</label>
+                <input type="number" id="srcMaxPages" class="input-control mono-input" min="1" max="20" value="2">
+              </div>
+              <div class="form-field">
+                <label for="srcRateLimit" class="field-label">Jeda halaman (ms)</label>
+                <input type="number" id="srcRateLimit" class="input-control mono-input" min="100" max="30000" step="100" value="800">
+              </div>
+            </div>
+
+            <div class="subpanel">
+              <div class="subpanel-head">
+                <div>
+                  <h3 class="subpanel-title">Skema kolom dan pembersihan</h3>
+                  <p class="panel-caption">Biarkan selector kosong untuk ekstraksi otomatis</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAddFieldRow">Tambah kolom</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact-table">
+                  <thead>
+                    <tr>
+                      <th>Nama kolom</th>
+                      <th>Selector CSS / Key</th>
+                      <th>Atribut</th>
+                      <th>Pembersihan</th>
+                      <th>Wajib</th>
+                      <th>List</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fieldsEditorBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="subpanel">
+              <h3 class="subpanel-title">Aturan sanitasi dan deduplikasi</h3>
+              <div class="checkbox-grid">
+                <label class="check-item">
+                  <input type="checkbox" id="cleanStripHtml" checked>
+                  <span>Bersihkan tag dan entitas HTML</span>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="cleanWhitespace" checked>
+                  <span>Normalisasi spasi berlebih, tab, dan baris baru</span>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="cleanResolveUrl" checked>
+                  <span>Ubah URL menjadi absolut dan hapus parameter pelacak</span>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="cleanDropEmpty" checked>
+                  <span>Buang baris tidak lengkap saat kolom wajib kosong</span>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="cleanDeduplicate" checked>
+                  <span>Deduplikasi otomatis agar data terjadwal tidak ganda</span>
+                </label>
+              </div>
+              <div class="form-grid-2 mt-12">
+                <div class="form-field">
+                  <label for="cleanDedupeKey" class="field-label">Kolom kunci deduplikasi</label>
+                  <input type="text" id="cleanDedupeKey" class="input-control mono-input" placeholder="Opsional">
+                </div>
+                <div class="form-field">
+                  <label for="cleanDedupeMode" class="field-label">Mode penanganan data serupa</label>
+                  <select id="cleanDedupeMode" class="input-control">
+                    <option value="upsert">Perbarui jika isi berubah</option>
+                    <option value="skip">Lewati tanpa perubahan</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-footer">
+              <button type="button" class="btn btn-secondary" id="btnPreviewScrape">Uji ekstraksi halaman</button>
+              <button type="submit" class="btn btn-primary">Simpan konfigurasi</button>
+            </div>
+          </form>
+
+          <div id="previewResultBox" class="preview-box" hidden>
+            <div class="subpanel-head">
+              <h3 class="subpanel-title" id="previewSummaryTitle">Pratinjau ekstraksi dan pembersihan</h3>
+              <span class="mono-muted" id="previewStatsMeta"></span>
+            </div>
+            <div id="previewSampleList" class="diff-card-list"></div>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 4: SCHEDULES -->
+      <section class="view-section" id="view-schedules">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Penjadwalan pengambilan data</h1>
+            <p class="page-subtitle">Atur pengambilan data otomatis menggunakan interval menit ataupun ekspresi Cron</p>
+          </div>
+        </header>
+
+        <div class="schedule-layout">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Daftar jadwal</h2>
+                <p class="panel-caption">Penjadwal latar belakang mengeksekusi sumber sesuai waktu yang ditentukan</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Sumber data</th>
+                    <th>Aturan waktu</th>
+                    <th>Status</th>
+                    <th>Eksekusi terakhir</th>
+                    <th>Jadwal berikutnya</th>
+                    <th class="actions-col">Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="schedulesTableBody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Atur jadwal sumber</h2>
+                <p class="panel-caption">Pilih sumber dan frekuensi pengumpulan</p>
+              </div>
+            </div>
+            <form id="scheduleForm" class="stack-form">
+              <div class="form-field">
+                <label for="schSourceSelect" class="field-label">Sumber data</label>
+                <select id="schSourceSelect" class="input-control" required></select>
+              </div>
+
+              <div class="form-field">
+                <label for="schPreset" class="field-label">Pilihan frekuensi</label>
+                <select id="schPreset" class="input-control">
+                  <option value="interval:5">Setiap 5 menit</option>
+                  <option value="interval:15">Setiap 15 menit</option>
+                  <option value="interval:30" selected>Setiap 30 menit</option>
+                  <option value="interval:60">Setiap 1 jam</option>
+                  <option value="cron:0 */6 * * *">Setiap 6 jam</option>
+                  <option value="cron:0 8 * * *">Harian pukul 08:00</option>
+                  <option value="cron:0 8 * * 1-5">Senin sampai Jumat pukul 08:00</option>
+                  <option value="custom">Atur manual</option>
+                </select>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="schType" class="field-label">Mode waktu</label>
+                  <select id="schType" class="input-control">
+                    <option value="interval">Interval menit</option>
+                    <option value="cron">Ekspresi Cron</option>
+                  </select>
+                </div>
+                <div class="form-field" id="schIntervalWrap">
+                  <label for="schInterval" class="field-label">Interval (menit)</label>
+                  <input type="number" id="schInterval" class="input-control mono-input" min="1" max="10080" value="30">
+                </div>
+                <div class="form-field" id="schCronWrap" hidden>
+                  <label for="schCron" class="field-label">Ekspresi Cron</label>
+                  <input type="text" id="schCron" class="input-control mono-input" value="0 */6 * * *" placeholder="Menit Jam Tanggal Bulan Hari">
+                </div>
+              </div>
+
+              <label class="check-item">
+                <input type="checkbox" id="schEnabled" checked>
+                <span>Aktifkan jadwal ini sekarang</span>
+              </label>
+
+              <button type="submit" class="btn btn-primary full-width">Simpan jadwal</button>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 5: DATABASE & EXPORT -->
+      <section class="view-section" id="view-database">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Database dan ekspor data</h1>
+            <p class="page-subtitle">Telusuri data bersih yang tersimpan, bandingkan dengan data mentah, dan unduh hasil koleksi</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" data-export="csv">Ekspor CSV</button>
+            <button type="button" class="btn btn-secondary" data-export="json">Ekspor JSON</button>
+            <button type="button" class="btn btn-secondary" data-export="jsonl">Ekspor JSONL</button>
+          </div>
+        </header>
+
+        <article class="panel">
+          <div class="filter-bar">
+            <div class="filter-group">
+              <select id="dbSourceFilter" class="input-control">
+                <option value="">Semua sumber data</option>
+              </select>
+              <div class="search-wrap">
+                <input type="search" id="dbSearchInput" class="input-control" placeholder="Cari kata kunci">
+                <span class="keycap" aria-hidden="true">/</span>
+              </div>
+              <button type="button" class="btn btn-secondary" id="btnDbFilter">Saring</button>
+            </div>
+            <span class="mono-muted" id="dbResultCounter">0 baris ditemukan</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Sumber</th>
+                  <th>Data bersih</th>
+                  <th class="num-col">Field bersih</th>
+                  <th>Waktu simpan</th>
+                  <th class="actions-col">Inspeksi</th>
+                </tr>
+              </thead>
+              <tbody id="dbItemsTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination-bar">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDbPrev">Sebelumnya</button>
+            <span class="mono-muted" id="dbPageInfo">Halaman 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDbNext">Berikutnya</button>
+          </div>
+        </article>
+
+        <article class="panel" id="itemDiffPanel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title" id="diffPanelTitle">Perbandingan data mentah dan bersih</h2>
+              <p class="panel-caption" id="diffPanelMeta"></p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCloseDiffPanel">Tutup <span class="keycap">Esc</span></button>
+          </div>
+          <div id="diffChangesBadges" class="changes-list"></div>
+          <div class="diff-columns">
+            <div>
+              <div class="diff-col-label">Data mentah awal</div>
+              <pre id="diffRawPre" class="code-block"></pre>
+            </div>
+            <div>
+              <div class="diff-col-label">Data bersih tersimpan</div>
+              <pre id="diffCleanedPre" class="code-block"></pre>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 6: ROBOTS.TXT INSPECTOR -->
+      <section class="view-section" id="view-robots">
+        <header class="page-header">
+          <div>
+            <h1 class="page-title">Pemeriksa izin robots.txt</h1>
+            <p class="page-subtitle">Pastikan halaman target mengizinkan pengambilan data otomatis sebelum dijalankan</p>
+          </div>
+        </header>
+
+        <article class="panel">
+          <form id="robotsCheckForm" class="robots-form">
+            <div class="url-check-row no-mt">
+              <input type="url" id="robotsInputUrl" class="input-control mono-input" placeholder="Masukkan alamat URL yang ingin diperiksa" required>
+              <button type="submit" class="btn btn-primary">Periksa izin</button>
+            </div>
+          </form>
+
+          <div id="robotsReportCard" class="robots-report" hidden>
+            <div class="robots-summary-grid">
+              <div class="robots-kv">
+                <span class="stat-label">Keputusan akses</span>
+                <div id="robDecisionBadge"></div>
+              </div>
+              <div class="robots-kv">
+                <span class="stat-label">Aturan yang berlaku</span>
+                <span id="robMatchedRule" class="mono-text"></span>
+              </div>
+              <div class="robots-kv">
+                <span class="stat-label">Crawl-delay</span>
+                <span id="robCrawlDelay" class="mono-text"></span>
+              </div>
+              <div class="robots-kv">
+                <span class="stat-label">Berkas kebijakan</span>
+                <span id="robFileUrl" class="mono-text"></span>
+              </div>
+            </div>
+            <div class="mt-16">
+              <div class="diff-col-label">Isi berkas robots.txt</div>
+              <pre id="robRawContent" class="code-block"></pre>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="edge-fallback.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

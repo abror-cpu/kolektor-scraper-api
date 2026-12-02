@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
+    { "source": "/demo-site/(.*)", "destination": "/api/index.py" },
+    { "source": "/robots.txt", "destination": "/api/index.py" }
+  ]
+}

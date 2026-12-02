@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: kolektor-scraper-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PUBLIC_MODE
+        value: "1"
+      - key: ALLOWED_ORIGIN
+        value: "*"
