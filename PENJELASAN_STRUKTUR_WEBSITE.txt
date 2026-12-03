@@ -1,0 +1,327 @@
+================================================================================
+DOKUMENTASI LENGKAP STRUKTUR & FUNGSI PLATFORM WEBSITE "KOLEKTOR"
+(Web Scraping, Pembersihan Data, Database SQLite, & Penjadwalan Otomatis)
+================================================================================
+
+URL Produksi Aktif:
+- Frontend (Surge.sh)         : https://data-kolektor.surge.sh
+- Backend & Cron (Cloudflare) : https://kolektor-scraper-api.abror-kolektor.workers.dev
+- Database Cloud              : Cloudflare D1 SQLite (kolektor-db, Region APAC)
+- Repositori Kode             : https://github.com/abror-cpu/kolektor-scraper-api
+
+
+================================================================================
+BAGIAN 1 — STRUKTUR HALAMAN & ANTARMUKA PENGGUNA (UI WEBSITE)
+================================================================================
+
+Website Kolektor terbagi menjadi 2 area tampilan utama yang saling terhubung:
+(A) Halaman Muka Publik (Landing Page) dan (B) Ruang Kerja Konsol (Dashboard).
+
+--------------------------------------------------------------------------------
+A. HALAMAN MUKA PUBLIK (LANDING PAGE)
+--------------------------------------------------------------------------------
+Halaman pertama yang dilihat pengunjung saat membuka https://data-kolektor.surge.sh.
+
+1. Bilah Navigasi Atas (Topbar)
+   - Logo & Nama "Kolektor" : Kembali ke bagian paling atas halaman.
+   - Tautan "Cara kerja"    : Menggulir halus ke penjelasan 4 tahapan sistem.
+   - Tombol "Salin konten"  : Melompat langsung ke menu Salin Konten Cepat.
+   - Tombol "Penjadwalan"   : Melompat langsung ke menu Penjadwalan Otomatis.
+   - Tombol "Database"      : Melompat langsung ke menu Penjelajah Database.
+   - Tombol "Buka dashboard": Masuk ke ruang kerja konsol manajemen lengkap.
+
+2. Bagian Utama / Hero Stage
+   - Judul & Subjudul       : Menjelaskan tujuan utama platform (mengambil data
+                              dari situs yang mengizinkan scraping, membersihkan,
+                              menyimpan ke database, dan menjadwalkan otomatis).
+   - Bilah Input URL Instan : Kolom input alamat URL + tombol "Ekstrak sekarang".
+                              Saat diisi URL lalu ditekan, sistem langsung masuk
+                              ke mode Salin Konten Cepat dan mengekstrak isi
+                              bersih halaman tersebut dalam satu langkah.
+   - Tautan Sekunder        : "Kelola sumber, jadwal, dan database" untuk masuk
+                              ke tampilan ringkasan konsol.
+   - Visual Latar Optik     : Ilustrasi prisma kaca & lensa sejajar yang
+                              melambangkan penyaringan halaman web mentah
+                              menjadi baris data yang rapi dan terstruktur.
+
+3. Jendela Pratinjau Pipeline Langsung (Live Workbench)
+   Terletak tepat di bawah Hero dan terhubung langsung ke database aktif:
+   - Tab "Data bersih tersimpan" : Menampilkan alur (Ambil halaman web ->
+                                   Bersihkan teks & angka -> Simpan ke SQLite)
+                                   beserta 3 data bersih terbaru dari database.
+   - Tab "Data mentah awal"      : Menampilkan wujud JSON/HTML mentah sebelum
+                                   dibersihkan sebagai perbandingan nyata.
+   - Tab "Ringkasan database"    : Menampilkan 4 angka statistik langsung dari
+                                   server (jumlah data bersih, sumber diizinkan,
+                                   field dibersihkan, dan jadwal aktif).
+   - Lencana Status              : Indikator hijau "robots.txt terverifikasi".
+
+4. Bagian Empat Tahapan Otomatis (4 Kartu Fitur Utama)
+   - Patuh izin scraping    : Penjelasan pemeriksaan otomatis berkas robots.txt.
+   - Pembersihan data       : Penjelasan sanitasi HTML, harga, URL, & duplikat.
+   - Penyimpanan database   : Penjelasan penyimpanan SQLite & ekspor multi-format.
+   - Penjadwalan berkala    : Penjelasan eksekusi otomatis berbasis interval/Cron.
+
+5. Kaki Halaman (Footer)
+   - Identitas singkat platform dan tombol pintas menuju dashboard konsol.
+
+
+--------------------------------------------------------------------------------
+B. RUANG KERJA KONSOL (DASHBOARD MANAJEMEN)
+--------------------------------------------------------------------------------
+Area kerja utama untuk mengelola seluruh proses scraping, pembersihan, jadwal,
+dan database. Terdiri dari Bilah Sisi (Sidebar) di kiri dan 6 Menu Kerja di kanan:
+
+0. Bilah Sisi Navigasi (Sidebar Kiri)
+   - Header Kolektor & tombol "Beranda" : Kembali ke halaman muka (Landing Page).
+   - Grup Menu "Pengumpulan"            : Ringkasan, Salin konten cepat,
+                                          Sumber & pembersihan, Penjadwalan.
+   - Grup Menu "Penyimpanan & izin"     : Database & ekspor, Cek izin robots.txt.
+   - Indikator Status Bawah             : Titik status hidup (hijau/merah) yang
+                                          menandakan penjadwal aktif serta info
+                                          ukuran penyimpanan database saat ini.
+
+1. MENU "RINGKASAN" (#overview)
+   Berfungsi sebagai pusat pemantauan (monitoring dashboard):
+   - 4 Kartu Statistik Utama :
+     a) Data bersih tersimpan (total baris valid di tabel collected_items).
+     b) Sumber diizinkan robots.txt (proporsi sumber legal dibanding total sumber).
+     c) Field dibersihkan (total nilai kotor yang berhasil dinormalisasi).
+     d) Jadwal aktif (jumlah tugas terjadwal yang sedang berjalan).
+   - Grafik Perbandingan Utama :
+     Grafik batang SVG untuk 12 eksekusi terakhir yang membandingkan jumlah
+     "Mentah diekstrak" (abu-abu) dengan "Valid bersih" (hijau-kebiruan).
+   - Panel Distribusi per Sumber :
+     Daftar peringkat sumber data beserta persentase kontribusi jumlah barisnya.
+   - Tabel Riwayat Eksekusi & Pembuka Log :
+     Menampilkan daftar setiap proses scraping (ID, nama sumber, pemicu Manual
+     atau Terjadwal, status Selesai/Ditolak/Gagal, jumlah mentah, tersimpan,
+     disaring, durasi ms, dan waktu mulai). Jika salah satu baris diklik, akan
+     terbuka panel "Log eksekusi" yang merinci tahapan prosesnya baris demi baris.
+
+2. MENU "SALIN KONTEN CEPAT" / READER MODE (#reader)
+   Berfungsi untuk menyalin isi teks utama/artikel dari halaman web lain tanpa
+   perlu menulis kode CSS Selector:
+   - Input URL & Tombol "Ambil isi bersih" :
+     Memeriksa robots.txt, mengunduh halaman, lalu otomatis membuang navigasi,
+     iklan samping, footer, pop-up cookie, dan script.
+   - Header Metadata Artikel :
+     Menampilkan judul halaman, nama penulis (bila ada), domain situs, estimasi
+     jumlah kata & durasi baca, serta status izin robots.txt.
+   - Pilihan Format ("Teks bersih" / "Markdown") :
+     Mengubah tampilan hasil antara teks paragraf biasa atau format Markdown
+     lengkap dengan heading (#, ##), poin daftar (-), dan kutipan (>).
+   - Tombol Aksi Cepat :
+     * "Salin teks"         : Menyalin seluruh isi bersih ke clipboard (1-klik).
+     * "Unduh .txt"         : Mengunduh hasil salinan sebagai berkas teks (.txt).
+     * "Unduh .md"          : Mengunduh hasil salinan sebagai berkas Markdown (.md).
+     * "Simpan ke database" : Menyimpan salinan artikel ke dalam database SQLite.
+
+3. MENU "SUMBER & PEMBERSIHAN" (#sources)
+   Berfungsi untuk membuat dan mengelola target scraping terstruktur:
+   - Tabel Daftar Sumber :
+     Menampilkan semua sumber yang tersimpan beserta formatnya, status izin
+     robots.txt, status jadwal, jumlah data terkumpul, serta tombol "Jalankan"
+     (eksekusi sekarang), "Edit", dan "Hapus".
+   - Formulir Konfigurasi Sumber ("Buat sumber baru" / "Edit") :
+     * Template prakonfigurasi : Mengisi otomatis contoh situs publik legal
+       (seperti Books to Scrape, Quotes to Scrape, Katalog, dan RSS).
+     * Format halaman sumber   : Pilihan mode pembacaan input:
+       - Otomatis deteksi (HTML, RSS, atau JSON) -> direkomendasikan
+       - Artikel penuh (Reader Mode)
+       - Halaman HTML (CSS Selector)
+       - Umpan RSS / Atom XML
+       - Endpoint JSON publik
+     * URL Target & Tombol "Cek izin robots.txt" : Memastikan situs mengizinkan
+       pengambilan sebelum sumber disimpan.
+     * Pengaturan Crawler : Selector kontainer pembungkus item, selector tombol
+       halaman berikutnya (paginasi), batas maksimum halaman, dan jeda antar
+       halaman dalam milidetik (rate limit agar sopan terhadap server tujuan).
+     * Tabel Skema Kolom & Pembersihan : Menentukan kolom apa saja yang diambil
+       (nama kolom, CSS selector/key, atribut text/href/src/title/class/html,
+       jenis pembersihan seperti Trim teks, Mata uang/Angka, Bilangan bulat,
+       URL kanonik bersih, Status ketersediaan, Skor rating, Tanggal ISO-8601,
+       Title case, Huruf kecil, penanda kolom Wajib, dan penanda List multi-item).
+     * Aturan Sanitasi & Deduplikasi Global :
+       - Bersihkan tag dan entitas HTML (&amp;, &nbsp;)
+       - Normalisasi spasi berlebih, tab, dan baris baru
+       - Ubah URL relatif menjadi absolut & hapus parameter pelacak (utm_*, fbclid)
+       - Buang baris rusak/kosong apabila kolom wajib tidak terisi
+       - Deduplikasi otomatis berbasis SHA-256 hash (mode Upsert atau Skip)
+     * Tombol "Uji ekstraksi halaman" : Menjalankan uji coba 1 halaman tanpa
+       menyimpan ke database, lalu menampilkan perbandingan Mentah vs Bersih.
+
+4. MENU "PENJADWALAN" (#schedules)
+   Berfungsi mengatur otomatisasi pengambilan data berkala:
+   - Tabel Daftar Jadwal :
+     Menampilkan sumber yang dijadwalkan, aturan waktunya, status Aktif/Dijeda,
+     waktu eksekusi terakhir, waktu eksekusi berikutnya, serta tombol "Jeda /
+     Aktifkan", "Jalankan", dan "Hapus".
+   - Formulir Pengatur Jadwal :
+     Memilih sumber data, memilih frekuensi cepat (setiap 5/15/30 menit, 1 jam,
+     6 jam, harian pukul 08:00, atau hari kerja), atau mengatur sendiri dengan
+     mode Interval Menit maupun Ekspresi Cron 5 kolom.
+
+5. MENU "DATABASE & EKSPOR" (#database)
+   Berfungsi menjelajahi isi tabel SQLite dan mengunduh hasil koleksi:
+   - Bilah Filter & Pencarian :
+     Filter berdasarkan sumber tertentu dan kolom pencarian kata kunci cepat
+     (dilengkapi pintasan tombol keyboard "/" untuk langsung fokus mencari).
+   - Tombol Ekspor Dataset :
+     * "Ekspor CSV"   : Mengunduh tabel bersih dalam format .csv (siap dibuka
+                        di Excel / Google Sheets / Pandas).
+     * "Ekspor JSON"  : Mengunduh array objek JSON terformat rapi (.json).
+     * "Ekspor JSONL" : Mengunduh format JSON Lines (.jsonl) untuk pipeline data.
+   - Tabel Data Bersih & Paginasi :
+     Menampilkan daftar baris tersimpan, ringkasan isinya, jumlah field yang
+     telah dibersihkan pada baris tersebut, waktu simpan, tombol "Mentah vs
+     bersih", dan tombol "Hapus".
+   - Panel Inspeksi "Perbandingan Data Mentah dan Bersih" :
+     Saat tombol "Mentah vs bersih" diklik, panel ini menampilkan daftar lencana
+     perubahan per kolom (misal: "Rp 185.000,-" -> 185000) serta blok kode JSON
+     Data Mentah Awal di sebelah kiri dan Data Bersih Tersimpan di sebelah kanan.
+
+6. MENU "CEK IZIN ROBOTS.TXT" (#robots)
+   Alat audit etika scraping mandiri sebelum mengambil situs mana pun:
+   - Kolom Input URL & Tombol "Periksa izin" :
+     Mengambil berkas /robots.txt dari domain tujuan dan mengevaluasinya sesuai
+     standar RFC 9309.
+   - Kartu Laporan Kebijakan :
+     Menampilkan lencana Keputusan Akses (Diizinkan / Diblokir), aturan spesifik
+     Allow/Disallow yang cocok, nilai jeda Crawl-delay (jika ditentukan pemilik
+     situs), URL berkas kebijakan, dan pratinjau teks asli isi robots.txt.
+
+
+================================================================================
+BAGIAN 2 — STRUKTUR FOLDER & BERKAS KODE PROYEK
+================================================================================
+
+/home/imal/Documents/ai-agent/aiagy/data/
+│
+├── static/                        [PAKET FRONTEND — DI-DEPLOY KE SURGE.SH]
+│   ├── index.html                 Kerangka HTML halaman muka & 6 menu konsol.
+│   ├── 200.html                   Salinan index.html agar routing SPA di Surge
+│   │                              tetap berjalan mulus tanpa error 404.
+│   ├── styles.css                 Sistem desain visual (tipografi, tata letak,
+│   │                              palet warna grafit, grafik, & responsif HP).
+│   ├── config.js                  Konfigurasi URL server API backend (otomatis
+│   │                              mengarah ke Cloudflare saat dibuka publik,
+│   │                              dan ke localhost saat dijalankan lokal).
+│   ├── app.js                     Logika utama antarmuka web, pemanggilan API,
+│   │                              render grafik SVG, tabel, ekspor, & pintasan.
+│   ├── edge-fallback.js           Mesin cadangan di sisi browser bila server
+│   │                              API sedang tidak terjangkau sementara waktu.
+│   ├── hero-optics.jpg            Aset gambar latar Hero bertema prisma optik.
+│   └── CNAME                      Penanda domain resmi: data-kolektor.surge.sh.
+│
+├── worker/                        [BACKEND CLOUD — DI-DEPLOY KE CLOUDFLARE]
+│   ├── wrangler.toml              Konfigurasi Cloudflare Worker, binding ke
+│   │                              database D1 (kolektor-db), & Cron */15 menit.
+│   ├── schema.sql                 Skema pembuatan 4 tabel SQLite di Cloudflare D1.
+│   └── worker.js                  Server API publik di jaringan Edge Cloudflare
+│                                  (ekstraksi web, Reader Mode, pembersihan data,
+│                                  query SQLite D1, ekspor CSV/JSON, & Cron).
+│
+├── backend/                       [MODUL BACKEND PYTHON LOKAL / DOCKER]
+│   ├── __init__.py                Penanda paket modul Python.
+│   ├── database.py                Koneksi SQLite lokal (WAL mode), CRUD sumber,
+│   │                              jadwal, riwayat, deduplikasi, & ekspor data.
+│   ├── robots_guard.py            Pemeriksa kepatuhan robots.txt (RFC 9309)
+│   │                              beserta pembaca aturan Allow/Disallow/Delay.
+│   ├── security.py                Pelindung keamanan publik: Anti-SSRF (blokir
+│   │                              IP lokal/privat) & pembatas laju (Rate Limit).
+│   ├── dom_parser.py              Parser pohon HTML toleran & mesin pencocok
+│   │                              CSS Selector murni tanpa library eksternal.
+│   ├── article_reader.py          Mesin Reader Mode untuk menyaring isi bersih
+│   │                              artikel menjadi Teks Murni dan Markdown.
+│   ├── cleaner.py                 Pipeline pembersihan data (hapus tag HTML,
+│   │                              konversi angka/harga, URL bersih, hash SHA-256).
+│   ├── scraper_engine.py          Orkestrator utama: cek izin -> unduh halaman
+│   │                              & paginasi -> ekstrak -> bersihkan -> simpan.
+│   ├── scheduler.py               Parser ekspresi Cron 5 kolom & thread pekerja
+│   │                              penjadwal otomatis di latar belakang lokal.
+│   ├── presets.py                 Daftar template sumber contoh & pengisi data
+│   │                              awal otomatis saat database pertama dibuat.
+│   └── sandbox_target.py          Halaman katalog, RSS, dan artikel contoh
+│                                  bawaan untuk pengujian offline/lokal.
+│
+├── server.py                      Server HTTP multi-thread untuk menjalankan
+│                                  seluruh platform secara lokal di komputer.
+├── storage/
+│   └── scraper_platform.db        Berkas database SQLite saat dijalankan lokal.
+├── tests/
+│   └── verify_platform.py         Skrip pengujian otomatis end-to-end seluruh
+│                                  fitur ekstraksi, pembersihan, jadwal, & ekspor.
+├── api/index.py & vercel.json     Adaptor alternatif untuk serverless Python.
+├── Dockerfile & render.yaml       Konfigurasi kontainer Docker untuk server VPS,
+│                                  Hugging Face Spaces, atau Render.
+├── README.md                      Panduan ringkas instalasi & cara menjalankan.
+└── PENJELASAN_STRUKTUR_WEBSITE.txt Berkas dokumentasi lengkap ini.
+
+
+================================================================================
+BAGIAN 3 — STRUKTUR TABEL DATABASE (SQLITE / CLOUDFLARE D1)
+================================================================================
+
+Baik pada database lokal (`storage/scraper_platform.db`) maupun di cloud
+(`Cloudflare D1: kolektor-db`), data disimpan ke dalam 4 tabel relasional:
+
+1. Tabel `sources`
+   Menyimpan daftar target scraping dan konfigurasinya:
+   - id, name, target_url, source_type (auto/article/html/rss/json)
+   - item_selector, next_page_selector, max_pages, rate_limit_ms
+   - fields_json (daftar kolom & aturan transformasi masing-masing)
+   - cleaning_config_json (pengaturan sanitasi & deduplikasi)
+   - robots_status, robots_crawl_delay, created_at
+
+2. Tabel `schedules`
+   Menyimpan aturan penjadwalan otomatis yang terhubung ke `sources`:
+   - id, source_id (unik per sumber), enabled (1 = aktif, 0 = jeda)
+   - schedule_type (interval / cron), cron_expr, interval_minutes
+   - last_run_at (kapan terakhir jalan), next_run_at (jadwal berikutnya)
+
+3. Tabel `scrape_runs`
+   Mencatat audit & metrik setiap kali proses pengambilan dijalankan:
+   - id, source_id, source_name, trigger_type (manual / scheduled)
+   - status (completed / blocked_robots / failed), duration_ms
+   - raw_count, cleaned_count, saved_count, updated_count
+   - duplicate_count, dropped_count, transformed_fields_count
+   - error_message, logs_json (catatan tahapan lengkap), started_at
+
+4. Tabel `collected_items`
+   Menyimpan seluruh hasil data yang berhasil dikumpulkan:
+   - id, source_id, source_name
+   - record_hash (sidik jari unik SHA-256 agar data tidak pernah ganda)
+   - item_url (tautan bersih item terkait)
+   - raw_data_json (wujud data mentah asli sebelum dibersihkan)
+   - cleaned_data_json (wujud data bersih siap pakai/ekspor)
+   - changes_json (daftar rincian kolom yang diperbaiki saat pembersihan)
+   - collected_at (waktu penyimpanan)
+
+
+================================================================================
+BAGIAN 4 — RINGKASAN ALUR KERJA SISTEM (END-TO-END WORKFLOW)
+================================================================================
+
+1. PENGECEKAN IZIN (ETIKA SCRAPING)
+   Pengguna memasukkan URL -> Sistem mengecek keamanan alamat (Anti-SSRF) ->
+   Sistem mengambil `/robots.txt` milik situs tujuan -> Jika dilarang (`Disallow`),
+   proses langsung dihentikan dan dicatat sebagai `blocked_robots`.
+
+2. PENGAMBILAN & EKSTRAKSI KONTEN
+   Jika diizinkan, sistem mengunduh halaman dengan identitas bot yang sopan ->
+   Mendeteksi jenis dokumen (HTML, Artikel penuh, RSS XML, atau JSON) ->
+   Mengekstrak elemen sesuai skema kolom atau otomatis menyaring isi artikel.
+
+3. PEMBERSIHAN & DEDUPLIKASI DATA
+   Data mentah masuk ke pipeline sanitasi -> Tag HTML & script dihapus, spasi
+   dirapikan, harga/angka dikonversi ke numerik murni, parameter pelacak URL
+   (`utm_*`, `fbclid`) dibersihkan, baris kosong dibuang, lalu dihitung nilai
+   hash SHA-256 untuk mencegah penyimpanan data kembar.
+
+4. PENYIMPANAN, PENJADWALAN, & EKSPOR
+   Data disimpan ke tabel `collected_items` di SQLite / Cloudflare D1 ->
+   Cron Trigger menjalankan ulang sumber terjadwal secara otomatis di latar
+   belakang -> Pengguna dapat menelusuri, membandingkan mentah vs bersih, atau
+   mengunduh hasilnya kapan saja dalam format CSV, JSON, .txt, .md, atau JSONL.
+================================================================================

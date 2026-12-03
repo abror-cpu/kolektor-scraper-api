@@ -18,7 +18,14 @@ from backend import database, presets, robots_guard, sandbox_target, scheduler, 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
-ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "*")
+ALLOWED_ORIGINS = {
+    o.strip()
+    for o in os.environ.get(
+        "ALLOWED_ORIGIN",
+        "https://data-kolektor.surge.sh,http://127.0.0.1:8080,http://localhost:8080",
+    ).split(",")
+    if o.strip()
+}
 
 
 class PlatformHandler(BaseHTTPRequestHandler):
@@ -33,10 +40,13 @@ class PlatformHandler(BaseHTTPRequestHandler):
         pass
 
     def _write_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
+        origin = (self.headers.get("Origin") or "").strip()
+        self.send_header("Vary", "Origin")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
 
     def _client_ip(self) -> str:
         xff = self.headers.get("X-Forwarded-For", "")

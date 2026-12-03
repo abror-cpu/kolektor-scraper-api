@@ -955,17 +955,62 @@ async function runDueSchedulesD1(db) {
   }
 }
 
-function jsonResp(status, data) {
+const ALLOWED_ORIGINS = new Set([
+  "https://data-kolektor.surge.sh",
+  "http://127.0.0.1:8080",
+  "http://localhost:8080",
+]);
+
+const ipBuckets = new Map();
+function allowClientIp(ip, limit = 45, windowMs = 60000) {
+  const now = Date.now();
+  const key = ip || "unknown";
+  let timestamps = ipBuckets.get(key) || [];
+  timestamps = timestamps.filter((t) => now - t < windowMs);
+  if (timestamps.length >= limit) {
+    ipBuckets.set(key, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  ipBuckets.set(key, timestamps);
+  return true;
+}
+
+function buildCorsHeaders(request, extra = {}) {
+  const origin = request.headers.get("Origin") || "";
+  const headers = {
+    Vary: "Origin",
+    ...extra,
+  };
+  if (ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
+    headers["Access-Control-Expose-Headers"] = "Content-Disposition";
+  }
+  return headers;
+}
+
+function isRequestOriginAuthorized(request) {
+  const origin = (request.headers.get("Origin") || "").trim();
+  if (origin) {
+    return ALLOWED_ORIGINS.has(origin);
+  }
+  const method = request.method.toUpperCase();
+  if (method === "POST" || method === "PUT" || method === "DELETE") {
+    const referer = (request.headers.get("Referer") || "").trim();
+    return [...ALLOWED_ORIGINS].some((allowed) => referer.startsWith(allowed));
+  }
+  return true;
+}
+
+function makeCorsJson(request, status, data) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
+    headers: buildCorsHeaders(request, {
       "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-      "Access-Control-Expose-Headers": "Content-Disposition",
       "Cache-Control": "no-store",
-    },
+    }),
   });
 }
 
@@ -980,16 +1025,34 @@ export default {
   },
 
   async fetch(request, env) {
+    const jsonResp = (status, data) => makeCorsJson(request, status, data);
+
+    if (!isRequestOriginAuthorized(request)) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "Akses ditolak: Domain origin tidak diizinkan" }),
+        {
+          status: 403,
+          headers: { "Content-Type": "application/json; charset=utf-8", Vary: "Origin" },
+        }
+      );
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
-          "Access-Control-Max-Age": "86400",
-        },
+        headers: buildCorsHeaders(request, { "Access-Control-Max-Age": "86400" }),
       });
+    }
+
+    const method = request.method;
+    if (method === "POST" || method === "PUT" || method === "DELETE") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      if (!allowClientIp(clientIp)) {
+        return jsonResp(429, {
+          ok: false,
+          error: "Terlalu banyak permintaan dalam 1 menit, silakan coba sesaat lagi",
+        });
+      }
     }
 
     const db = env.DB;
@@ -997,7 +1060,6 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
-    const method = request.method;
 
     if (path === "/" || path === "/api/health") {
       return jsonResp(200, { ok: true, status: "healthy", storage: "Cloudflare D1 SQLite" });
@@ -1150,13 +1212,13 @@ export default {
       if (fmt === "json") {
         const out = items.map((it) => ({ id: it.id, source: it.source_name, collected_at: it.collected_at, item_url: it.item_url, ...it.cleaned_data }));
         return new Response(JSON.stringify(out, null, 2), {
-          headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.json"' },
+          headers: buildCorsHeaders(request, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": 'attachment; filename="dataset.json"' }),
         });
       }
       if (fmt === "jsonl") {
         const lines = items.map((it) => JSON.stringify({ id: it.id, source: it.source_name, collected_at: it.collected_at, item_url: it.item_url, ...it.cleaned_data })).join("\n");
         return new Response(lines + "\n", {
-          headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.jsonl"' },
+          headers: buildCorsHeaders(request, { "Content-Type": "application/x-ndjson; charset=utf-8", "Content-Disposition": 'attachment; filename="dataset.jsonl"' }),
         });
       }
       const cols = ["id", "source", "collected_at", "item_url"];
@@ -1181,7 +1243,7 @@ export default {
         );
       }
       return new Response(csvRows.join("\n"), {
-        headers: { "Content-Type": "text/csv; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.csv"' },
+        headers: buildCorsHeaders(request, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="dataset.csv"' }),
       });
     }
 
