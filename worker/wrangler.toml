@@ -1,3 +1,11 @@
 name = "kolektor-scraper-api"
 main = "worker.js"
 compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kolektor-db"
+database_id = "15ec49bb-61d9-4cc5-a741-cf75444022d4"
+
+[triggers]
+crons = ["*/15 * * * *"]

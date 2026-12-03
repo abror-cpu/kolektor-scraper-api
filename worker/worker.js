@@ -1,6 +1,5 @@
 /**
- * Kolektor — Public Edge Scraping, Data Cleaning, Storage & Scheduler API
- * Runs on Cloudflare Workers Free Tier (zero external dependencies).
+ * Kolektor — Public Edge Scraping, Data Cleaning, Cloudflare D1 SQLite & Cron Scheduler API
  */
 
 const USER_AGENT = "CollectorStudioBot/1.0 (+polite-web-scraper; respects-robots-txt)";
@@ -35,19 +34,7 @@ const DEMO_RSS_XML = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><
 <item><title> Panduan Kepatuhan robots.txt bagi Peneliti Akademik &amp; Jurnalis Data </title><link>https://pustaka-data.id/news/panduan-kepatuhan-robots</link><pubDate>Mon, 30 Nov 2026 11:05:00 +0700</pubDate><category> Etika Web </category><description><![CDATA[<p>Memeriksa aturan <code>Crawl-delay</code> dan <code>Disallow</code> menjaga stabilitas server publik.</p>]]></description></item>
 </channel></rss>`;
 
-// Persistent isolate store (seeded automatically on cold start)
-const DB = {
-  initialized: false,
-  nextSourceId: 1,
-  nextScheduleId: 1,
-  nextRunId: 1,
-  nextItemId: 1,
-  sources: [],
-  schedules: [],
-  runs: [],
-  items: [],
-  startedAt: new Date().toISOString(),
-};
+const STARTED_AT = new Date().toISOString();
 
 function nowIso() {
   return new Date().toISOString();
@@ -126,7 +113,7 @@ function isBlockedPrivateHost(urlStr) {
     const u = new URL(urlStr);
     if (u.pathname.startsWith("/demo-site/")) return false;
     const h = u.hostname.toLowerCase();
-    if (
+    return (
       h === "localhost" ||
       h === "0.0.0.0" ||
       h === "127.0.0.1" ||
@@ -135,10 +122,7 @@ function isBlockedPrivateHost(urlStr) {
       h.startsWith("192.168.") ||
       h.startsWith("169.254.") ||
       /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
-    ) {
-      return true;
-    }
-    return false;
+    );
   } catch {
     return true;
   }
@@ -282,7 +266,6 @@ function querySelectorSimple(fragmentHtml, selector, attr = "text", multiple = f
     }
     return stripHtml(fragmentHtml);
   }
-  // Extract tag and optional class from last token e.g. "h3.book-title a" -> last token "a" or "p.price-raw"
   const parts = sel.split(/\s+/).filter((p) => p !== ">");
   const last = parts[parts.length - 1];
   const tagMatch = last.match(/^[a-zA-Z0-9]+/);
@@ -608,7 +591,6 @@ async function extractSmart(body, ctype, requestedType, itemSelector, fields, cu
     return { rawRecords: rows, effFields: [], notice };
   }
 
-  // HTML
   const hasCustomSel = (fields || []).some((f) => (f.selector || "").trim() !== "");
   if (!notice && (itemSelector || "").trim() && hasCustomSel) {
     const blocks = extractBlocksBySelector(body, itemSelector);
@@ -714,43 +696,92 @@ function getPresets() {
   ];
 }
 
-async function executeRun(sourceId, triggerType = "manual") {
+// =========================================================================
+// CLOUDFLARE D1 SQLITE PERSISTENCE HELPERS
+// =========================================================================
+function hydrateSource(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    target_url: row.target_url,
+    source_type: row.source_type,
+    item_selector: row.item_selector,
+    next_page_selector: row.next_page_selector,
+    max_pages: row.max_pages,
+    rate_limit_ms: row.rate_limit_ms,
+    fields: JSON.parse(row.fields_json || "[]"),
+    cleaning_config: JSON.parse(row.cleaning_config_json || "{}"),
+    robots_status: row.robots_status,
+    robots_crawl_delay: row.robots_crawl_delay,
+    created_at: row.created_at,
+  };
+}
+
+async function createSourceD1(db, payload, robots) {
+  const ts = nowIso();
+  const res = await db
+    .prepare(
+      `INSERT INTO sources (name, target_url, source_type, item_selector, next_page_selector, max_pages, rate_limit_ms, fields_json, cleaning_config_json, robots_status, robots_crawl_delay, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      (payload.name || "Sumber Baru").trim(),
+      (payload.target_url || "").trim(),
+      payload.source_type || "auto",
+      payload.item_selector || "",
+      payload.next_page_selector || "",
+      Number(payload.max_pages || 1),
+      Number(payload.rate_limit_ms || 800),
+      JSON.stringify(payload.fields || []),
+      JSON.stringify(payload.cleaning_config || {}),
+      robots.status,
+      robots.crawl_delay ?? null,
+      ts
+    )
+    .run();
+  const id = res.meta.last_row_id;
+  const row = await db.prepare("SELECT * FROM sources WHERE id = ?").bind(id).first();
+  return hydrateSource(row);
+}
+
+async function executeRunD1(db, sourceId, triggerType = "manual") {
   const t0 = Date.now();
-  const src = DB.sources.find((s) => s.id === sourceId);
-  if (!src) throw new Error("Sumber tidak ditemukan");
+  const rawSrc = await db.prepare("SELECT * FROM sources WHERE id = ?").bind(sourceId).first();
+  if (!rawSrc) throw new Error("Sumber tidak ditemukan");
+  const src = hydrateSource(rawSrc);
 
   const logs = [`Memulai pengambilan '${src.name}' (${triggerType})`];
   const robots = await checkRobots(src.target_url);
-  src.robots_status = robots.status;
-  src.robots_crawl_delay = robots.crawl_delay;
-  src.robots_checked_at = robots.checked_at;
+  await db
+    .prepare("UPDATE sources SET robots_status = ?, robots_crawl_delay = ? WHERE id = ?")
+    .bind(robots.status, robots.crawl_delay ?? null, src.id)
+    .run();
 
   if (!robots.allowed) {
     const msg = `Dihentikan oleh kebijakan robots.txt (${robots.matched_rule})`;
     logs.push(msg);
-    const runObj = {
-      id: DB.nextRunId++,
+    const dur = Date.now() - t0;
+    const ts = nowIso();
+    const ins = await db
+      .prepare(
+        `INSERT INTO scrape_runs (source_id, source_name, target_url, trigger_type, status, robots_allowed, pages_fetched, raw_count, cleaned_count, saved_count, updated_count, duplicate_count, dropped_count, transformed_fields_count, duration_ms, error_message, logs_json, started_at)
+         VALUES (?, ?, ?, ?, 'blocked_robots', 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?)`
+      )
+      .bind(src.id, src.name, src.target_url, triggerType, dur, msg, JSON.stringify(logs), ts)
+      .run();
+    return {
+      id: ins.meta.last_row_id,
       source_id: src.id,
       source_name: src.name,
-      target_url: src.target_url,
-      trigger_type: triggerType,
       status: "blocked_robots",
-      robots_allowed: false,
-      pages_fetched: 0,
       raw_count: 0,
-      cleaned_count: 0,
       saved_count: 0,
-      updated_count: 0,
       duplicate_count: 0,
       dropped_count: 0,
-      transformed_fields_count: 0,
-      duration_ms: Date.now() - t0,
       error_message: msg,
       logs,
-      started_at: nowIso(),
+      started_at: ts,
     };
-    DB.runs.unshift(runObj);
-    return runObj;
   }
 
   try {
@@ -774,25 +805,34 @@ async function executeRun(sourceId, triggerType = "manual") {
     let inserted = 0;
     let updated = 0;
     let dbDupes = 0;
+    const ts = nowIso();
+
     for (const it of cleanedItems) {
-      const existing = DB.items.find((x) => x.source_id === src.id && x.record_hash === it.record_hash);
+      const existing = await db
+        .prepare("SELECT id, cleaned_data_json FROM collected_items WHERE source_id = ? AND record_hash = ?")
+        .bind(src.id, it.record_hash)
+        .first();
+
+      const rawJson = JSON.stringify(it.raw_data);
+      const cleanJson = JSON.stringify(it.cleaned_data);
+      const chgJson = JSON.stringify(it.changes);
+
       if (!existing) {
-        DB.items.unshift({
-          id: DB.nextItemId++,
-          source_id: src.id,
-          source_name: src.name,
-          record_hash: it.record_hash,
-          item_url: it.item_url,
-          raw_data: it.raw_data,
-          cleaned_data: it.cleaned_data,
-          changes: it.changes,
-          collected_at: nowIso(),
-        });
+        await db
+          .prepare(
+            `INSERT INTO collected_items (source_id, source_name, record_hash, item_url, raw_data_json, cleaned_data_json, changes_json, collected_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(src.id, src.name, it.record_hash, it.item_url, rawJson, cleanJson, chgJson, ts)
+          .run();
         inserted++;
-      } else if (JSON.stringify(existing.cleaned_data) !== JSON.stringify(it.cleaned_data)) {
-        existing.cleaned_data = it.cleaned_data;
-        existing.raw_data = it.raw_data;
-        existing.changes = it.changes;
+      } else if (existing.cleaned_data_json !== cleanJson) {
+        await db
+          .prepare(
+            `UPDATE collected_items SET raw_data_json = ?, cleaned_data_json = ?, changes_json = ?, collected_at = ? WHERE id = ?`
+          )
+          .bind(rawJson, cleanJson, chgJson, ts, existing.id)
+          .run();
         updated++;
       } else {
         dbDupes++;
@@ -800,109 +840,119 @@ async function executeRun(sourceId, triggerType = "manual") {
     }
 
     logs.push(`Pembersihan selesai: ${stats.cleaned_count} valid, ${stats.dropped_count} dibuang, ${inserted} baru disimpan`);
+    const dur = Math.max(12, Date.now() - t0);
+    const totalDupes = stats.batch_duplicate_count + dbDupes;
 
-    const runObj = {
-      id: DB.nextRunId++,
+    const ins = await db
+      .prepare(
+        `INSERT INTO scrape_runs (source_id, source_name, target_url, trigger_type, status, robots_allowed, pages_fetched, raw_count, cleaned_count, saved_count, updated_count, duplicate_count, dropped_count, transformed_fields_count, duration_ms, error_message, logs_json, started_at)
+         VALUES (?, ?, ?, ?, 'completed', 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+      )
+      .bind(
+        src.id,
+        src.name,
+        src.target_url,
+        triggerType,
+        stats.raw_count,
+        stats.cleaned_count,
+        inserted,
+        updated,
+        totalDupes,
+        stats.dropped_count,
+        stats.transformed_fields_count,
+        dur,
+        JSON.stringify(logs),
+        ts
+      )
+      .run();
+
+    return {
+      id: ins.meta.last_row_id,
       source_id: src.id,
       source_name: src.name,
-      target_url: src.target_url,
-      trigger_type: triggerType,
       status: "completed",
-      robots_allowed: true,
-      pages_fetched: 1,
       raw_count: stats.raw_count,
       cleaned_count: stats.cleaned_count,
       saved_count: inserted,
       updated_count: updated,
-      duplicate_count: stats.batch_duplicate_count + dbDupes,
+      duplicate_count: totalDupes,
       dropped_count: stats.dropped_count,
       transformed_fields_count: stats.transformed_fields_count,
-      duration_ms: Math.max(12, Date.now() - t0),
+      duration_ms: dur,
       error_message: null,
       logs,
-      started_at: nowIso(),
+      started_at: ts,
     };
-    DB.runs.unshift(runObj);
-    return runObj;
   } catch (err) {
     logs.push(`Gagal: ${err.message}`);
-    const runObj = {
-      id: DB.nextRunId++,
+    const dur = Date.now() - t0;
+    const ts = nowIso();
+    const ins = await db
+      .prepare(
+        `INSERT INTO scrape_runs (source_id, source_name, target_url, trigger_type, status, robots_allowed, pages_fetched, raw_count, cleaned_count, saved_count, updated_count, duplicate_count, dropped_count, transformed_fields_count, duration_ms, error_message, logs_json, started_at)
+         VALUES (?, ?, ?, ?, 'failed', 1, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?)`
+      )
+      .bind(src.id, src.name, src.target_url, triggerType, dur, err.message, JSON.stringify(logs), ts)
+      .run();
+    return {
+      id: ins.meta.last_row_id,
       source_id: src.id,
       source_name: src.name,
-      target_url: src.target_url,
-      trigger_type: triggerType,
       status: "failed",
-      robots_allowed: true,
-      pages_fetched: 0,
       raw_count: 0,
-      cleaned_count: 0,
       saved_count: 0,
-      updated_count: 0,
       duplicate_count: 0,
       dropped_count: 0,
-      transformed_fields_count: 0,
-      duration_ms: Date.now() - t0,
       error_message: err.message,
       logs,
-      started_at: nowIso(),
+      started_at: ts,
     };
-    DB.runs.unshift(runObj);
-    return runObj;
   }
 }
 
-async function ensureSeeded() {
-  if (DB.initialized) {
-    // Trigger any due schedules lazily
-    const now = Date.now();
-    for (const sch of DB.schedules) {
-      if (sch.enabled && sch.next_run_at && Date.parse(sch.next_run_at) <= now) {
-        sch.last_run_at = nowIso();
-        sch.next_run_at = new Date(now + (sch.interval_minutes || 30) * 60000).toISOString();
-        await executeRun(sch.source_id, "scheduled");
-      }
-    }
-    return;
-  }
-  DB.initialized = true;
+async function ensureSeededD1(db) {
+  const cntRow = await db.prepare("SELECT COUNT(*) AS cnt FROM sources").first();
+  if (cntRow && cntRow.cnt > 0) return;
+
   const presets = getPresets();
-  const s1Cfg = presets[2].config;
-  const s2Cfg = presets[3].config;
+  const s1 = await createSourceD1(db, presets[2].config, { status: "allowed", crawl_delay: 0.2 });
+  const s2 = await createSourceD1(db, presets[3].config, { status: "allowed", crawl_delay: 0.2 });
 
-  const s1 = { id: DB.nextSourceId++, ...s1Cfg, robots_status: "allowed", created_at: nowIso() };
-  const s2 = { id: DB.nextSourceId++, ...s2Cfg, robots_status: "allowed", created_at: nowIso() };
-  DB.sources.push(s1, s2);
+  const now = Date.now();
+  await db
+    .prepare(
+      `INSERT INTO schedules (source_id, enabled, schedule_type, cron_expr, interval_minutes, last_run_at, next_run_at)
+       VALUES (?, 1, 'cron', '0 */6 * * *', 360, ?, ?)`
+    )
+    .bind(s1.id, nowIso(), new Date(now + 6 * 3600000).toISOString())
+    .run();
 
-  DB.schedules.push(
-    {
-      id: DB.nextScheduleId++,
-      source_id: s1.id,
-      source_name: s1.name,
-      target_url: s1.target_url,
-      enabled: true,
-      schedule_type: "cron",
-      cron_expr: "0 */6 * * *",
-      interval_minutes: 360,
-      last_run_at: nowIso(),
-      next_run_at: new Date(Date.now() + 6 * 3600 * 1000).toISOString(),
-    },
-    {
-      id: DB.nextScheduleId++,
-      source_id: s2.id,
-      source_name: s2.name,
-      target_url: s2.target_url,
-      enabled: true,
-      schedule_type: "interval",
-      cron_expr: "*/30 * * * *",
-      interval_minutes: 30,
-      last_run_at: nowIso(),
-      next_run_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+  await db
+    .prepare(
+      `INSERT INTO schedules (source_id, enabled, schedule_type, cron_expr, interval_minutes, last_run_at, next_run_at)
+       VALUES (?, 1, 'interval', '*/30 * * * *', 30, ?, ?)`
+    )
+    .bind(s2.id, nowIso(), new Date(now + 30 * 60000).toISOString())
+    .run();
+
+  await executeRunD1(db, s1.id, "scheduled");
+  await executeRunD1(db, s2.id, "manual");
+}
+
+async function runDueSchedulesD1(db) {
+  const now = Date.now();
+  const { results } = await db.prepare("SELECT * FROM schedules WHERE enabled = 1").all();
+  for (const sch of results || []) {
+    if (sch.next_run_at && Date.parse(sch.next_run_at) <= now) {
+      const mins = Math.max(5, Number(sch.interval_minutes || 30));
+      const nextIso = new Date(now + mins * 60000).toISOString();
+      await db
+        .prepare("UPDATE schedules SET last_run_at = ?, next_run_at = ? WHERE id = ?")
+        .bind(nowIso(), nextIso, sch.id)
+        .run();
+      await executeRunD1(db, sch.source_id, "scheduled");
     }
-  );
-
-  await executeRun(s1.id, "scheduled");
-  await executeRun(s2.id, "manual");
+  }
 }
 
 function jsonResp(status, data) {
@@ -920,7 +970,16 @@ function jsonResp(status, data) {
 }
 
 export default {
-  async fetch(request) {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(
+      (async () => {
+        await ensureSeededD1(env.DB);
+        await runDueSchedulesD1(env.DB);
+      })()
+    );
+  },
+
+  async fetch(request, env) {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -933,38 +992,58 @@ export default {
       });
     }
 
-    await ensureSeeded();
+    const db = env.DB;
+    await ensureSeededD1(db);
+
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
 
     if (path === "/" || path === "/api/health") {
-      return jsonResp(200, { ok: true, status: "healthy", service: "Kolektor Edge API" });
+      return jsonResp(200, { ok: true, status: "healthy", storage: "Cloudflare D1 SQLite" });
     }
 
     if (method === "GET" && path === "/api/stats") {
-      const dbBytes = new TextEncoder().encode(JSON.stringify(DB.items)).length + 8192;
+      const [srcCnt, allowCnt, schCnt, itemCnt, runAgg, recentRuns, breakdown] = await db.batch([
+        db.prepare("SELECT COUNT(*) AS c FROM sources"),
+        db.prepare("SELECT COUNT(*) AS c FROM sources WHERE robots_status IN ('allowed', 'no_robots_txt')"),
+        db.prepare("SELECT COUNT(*) AS c FROM schedules WHERE enabled = 1"),
+        db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(cleaned_data_json)), 0) AS bytes FROM collected_items"),
+        db.prepare(
+          `SELECT COUNT(*) AS total_runs,
+                  COALESCE(SUM(raw_count), 0) AS sum_raw,
+                  COALESCE(SUM(saved_count + updated_count), 0) AS sum_saved,
+                  COALESCE(SUM(duplicate_count), 0) AS sum_duplicates,
+                  COALESCE(SUM(dropped_count), 0) AS sum_dropped,
+                  COALESCE(SUM(transformed_fields_count), 0) AS sum_transformed,
+                  COALESCE(SUM(CASE WHEN status = 'blocked_robots' THEN 1 ELSE 0 END), 0) AS blocked_runs
+           FROM scrape_runs`
+        ),
+        db.prepare("SELECT id, source_name, started_at, status, raw_count, saved_count, updated_count, duplicate_count, dropped_count, duration_ms FROM scrape_runs ORDER BY id DESC LIMIT 12"),
+        db.prepare(
+          `SELECT s.id, s.name, s.robots_status, COUNT(ci.id) AS item_count
+           FROM sources s LEFT JOIN collected_items ci ON ci.source_id = s.id
+           GROUP BY s.id ORDER BY item_count DESC, s.id ASC`
+        ),
+      ]);
+
+      const agg = runAgg.results[0] || {};
       return jsonResp(200, {
-        total_sources: DB.sources.length,
-        allowed_sources: DB.sources.filter((s) => s.robots_status === "allowed" || s.robots_status === "no_robots_txt").length,
-        active_schedules: DB.schedules.filter((s) => s.enabled).length,
-        total_items: DB.items.length,
-        total_runs: DB.runs.length,
-        sum_raw: DB.runs.reduce((a, r) => a + (r.raw_count || 0), 0),
-        sum_saved: DB.runs.reduce((a, r) => a + (r.saved_count || 0) + (r.updated_count || 0), 0),
-        sum_duplicates: DB.runs.reduce((a, r) => a + (r.duplicate_count || 0), 0),
-        sum_dropped: DB.runs.reduce((a, r) => a + (r.dropped_count || 0), 0),
-        sum_transformed: DB.runs.reduce((a, r) => a + (r.transformed_fields_count || 0), 0),
-        blocked_runs: DB.runs.filter((r) => r.status === "blocked_robots").length,
-        db_size_bytes: dbBytes,
-        run_series: [...DB.runs].slice(0, 12).reverse(),
-        source_breakdown: DB.sources.map((s) => ({
-          id: s.id,
-          name: s.name,
-          robots_status: s.robots_status,
-          item_count: DB.items.filter((i) => i.source_id === s.id).length,
-        })),
-        scheduler: { running: true, started_at: DB.startedAt, active_source_ids: [] },
+        total_sources: srcCnt.results[0].c,
+        allowed_sources: allowCnt.results[0].c,
+        active_schedules: schCnt.results[0].c,
+        total_items: itemCnt.results[0].c,
+        total_runs: agg.total_runs || 0,
+        sum_raw: agg.sum_raw || 0,
+        sum_saved: agg.sum_saved || 0,
+        sum_duplicates: agg.sum_duplicates || 0,
+        sum_dropped: agg.sum_dropped || 0,
+        sum_transformed: agg.sum_transformed || 0,
+        blocked_runs: agg.blocked_runs || 0,
+        db_size_bytes: (itemCnt.results[0].bytes || 0) + 16384,
+        run_series: [...(recentRuns.results || [])].reverse(),
+        source_breakdown: breakdown.results || [],
+        scheduler: { running: true, started_at: STARTED_AT, active_source_ids: [] },
       });
     }
 
@@ -973,69 +1052,111 @@ export default {
     }
 
     if (method === "GET" && path === "/api/sources") {
-      const hydrated = DB.sources.map((s) => ({
-        ...s,
+      const { results: srcRows } = await db
+        .prepare(
+          `SELECT s.*, (SELECT COUNT(*) FROM collected_items ci WHERE ci.source_id = s.id) AS total_items
+           FROM sources s ORDER BY s.id DESC`
+        )
+        .all();
+      const { results: schRows } = await db.prepare("SELECT * FROM schedules").all();
+      const schMap = Object.fromEntries((schRows || []).map((r) => [r.source_id, { ...r, enabled: Boolean(r.enabled) }]));
+
+      const hydrated = (srcRows || []).map((r) => ({
+        ...hydrateSource(r),
         is_running: false,
-        total_items: DB.items.filter((i) => i.source_id === s.id).length,
-        schedule: DB.schedules.find((sch) => sch.source_id === s.id) || null,
+        total_items: r.total_items || 0,
+        schedule: schMap[r.id] || null,
       }));
       return jsonResp(200, { sources: hydrated });
     }
 
     if (method === "GET" && path === "/api/schedules") {
-      return jsonResp(200, { schedules: DB.schedules });
+      const { results } = await db
+        .prepare(
+          `SELECT sch.*, s.name AS source_name, s.target_url
+           FROM schedules sch JOIN sources s ON s.id = sch.source_id
+           ORDER BY sch.enabled DESC, sch.id DESC`
+        )
+        .all();
+      return jsonResp(200, {
+        schedules: (results || []).map((r) => ({ ...r, enabled: Boolean(r.enabled) })),
+      });
     }
 
     if (method === "GET" && path === "/api/runs") {
-      const limit = Number(url.searchParams.get("limit") || 20);
-      return jsonResp(200, { runs: DB.runs.slice(0, limit) });
+      const limit = Math.min(50, Number(url.searchParams.get("limit") || 20));
+      const { results } = await db.prepare("SELECT * FROM scrape_runs ORDER BY id DESC LIMIT ?").bind(limit).all();
+      const runs = (results || []).map((r) => ({
+        ...r,
+        robots_allowed: Boolean(r.robots_allowed),
+        logs: JSON.parse(r.logs_json || "[]"),
+      }));
+      return jsonResp(200, { runs });
     }
 
     if (method === "GET" && path === "/api/items") {
       const sid = url.searchParams.get("source_id");
-      const search = (url.searchParams.get("search") || "").toLowerCase().trim();
+      const search = (url.searchParams.get("search") || "").trim();
       const limit = Math.min(200, Number(url.searchParams.get("limit") || 25));
       const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
 
-      let filtered = DB.items;
-      if (sid) filtered = filtered.filter((i) => i.source_id === Number(sid));
-      if (search) {
-        filtered = filtered.filter(
-          (i) => JSON.stringify(i.cleaned_data).toLowerCase().includes(search) || (i.item_url || "").toLowerCase().includes(search)
-        );
+      const clauses = [];
+      const params = [];
+      if (sid) {
+        clauses.push("source_id = ?");
+        params.push(Number(sid));
       }
-      return jsonResp(200, {
-        total: filtered.length,
-        limit,
-        offset,
-        items: filtered.slice(offset, offset + limit),
-      });
+      if (search) {
+        clauses.push("(cleaned_data_json LIKE ? OR item_url LIKE ?)");
+        params.push(`%${search}%`, `%${search}%`);
+      }
+      const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+
+      const cntRow = await db.prepare(`SELECT COUNT(*) AS c FROM collected_items ${whereSql}`).bind(...params).first();
+      const { results } = await db
+        .prepare(`SELECT * FROM collected_items ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+        .bind(...params, limit, offset)
+        .all();
+
+      const items = (results || []).map((r) => ({
+        id: r.id,
+        source_id: r.source_id,
+        source_name: r.source_name,
+        record_hash: r.record_hash,
+        item_url: r.item_url,
+        raw_data: JSON.parse(r.raw_data_json || "{}"),
+        cleaned_data: JSON.parse(r.cleaned_data_json || "{}"),
+        changes: JSON.parse(r.changes_json || "[]"),
+        collected_at: r.collected_at,
+      }));
+      return jsonResp(200, { total: cntRow ? cntRow.c : 0, limit, offset, items });
     }
 
     if (method === "GET" && path === "/api/export") {
       const fmt = (url.searchParams.get("format") || "csv").toLowerCase();
       const sid = url.searchParams.get("source_id");
-      let items = DB.items;
-      if (sid) items = items.filter((i) => i.source_id === Number(sid));
+      const { results } = sid
+        ? await db.prepare("SELECT * FROM collected_items WHERE source_id = ? ORDER BY id DESC LIMIT 2000").bind(Number(sid)).all()
+        : await db.prepare("SELECT * FROM collected_items ORDER BY id DESC LIMIT 2000").all();
+
+      const items = (results || []).map((r) => ({
+        id: r.id,
+        source_name: r.source_name,
+        collected_at: r.collected_at,
+        item_url: r.item_url,
+        cleaned_data: JSON.parse(r.cleaned_data_json || "{}"),
+      }));
 
       if (fmt === "json") {
-        const out = items.map((it) => ({ id: it.id, source: it.source_name, collected_at: it.collected_at, ...it.cleaned_data }));
+        const out = items.map((it) => ({ id: it.id, source: it.source_name, collected_at: it.collected_at, item_url: it.item_url, ...it.cleaned_data }));
         return new Response(JSON.stringify(out, null, 2), {
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-            "Access-Control-Allow-Origin": "*",
-            "Content-Disposition": 'attachment; filename="dataset.json"',
-          },
+          headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.json"' },
         });
       }
       if (fmt === "jsonl") {
-        const lines = items.map((it) => JSON.stringify({ id: it.id, source: it.source_name, collected_at: it.collected_at, ...it.cleaned_data })).join("\n");
+        const lines = items.map((it) => JSON.stringify({ id: it.id, source: it.source_name, collected_at: it.collected_at, item_url: it.item_url, ...it.cleaned_data })).join("\n");
         return new Response(lines + "\n", {
-          headers: {
-            "Content-Type": "application/x-ndjson; charset=utf-8",
-            "Access-Control-Allow-Origin": "*",
-            "Content-Disposition": 'attachment; filename="dataset.jsonl"',
-          },
+          headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.jsonl"' },
         });
       }
       const cols = ["id", "source", "collected_at", "item_url"];
@@ -1047,21 +1168,20 @@ export default {
       const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const csvRows = [cols.join(",")];
       for (const it of items) {
-        const row = cols.map((c) => {
-          if (c === "id") return escCsv(it.id);
-          if (c === "source") return escCsv(it.source_name);
-          if (c === "collected_at") return escCsv(it.collected_at);
-          if (c === "item_url") return escCsv(it.item_url);
-          return escCsv(it.cleaned_data[c] ?? "");
-        });
-        csvRows.push(row.join(","));
+        csvRows.push(
+          cols
+            .map((c) => {
+              if (c === "id") return escCsv(it.id);
+              if (c === "source") return escCsv(it.source_name);
+              if (c === "collected_at") return escCsv(it.collected_at);
+              if (c === "item_url") return escCsv(it.item_url);
+              return escCsv(it.cleaned_data[c] ?? "");
+            })
+            .join(",")
+        );
       }
       return new Response(csvRows.join("\n"), {
-        headers: {
-          "Content-Type": "text/csv; charset=utf-8",
-          "Access-Control-Allow-Origin": "*",
-          "Content-Disposition": 'attachment; filename="dataset.csv"',
-        },
+        headers: { "Content-Type": "text/csv; charset=utf-8", "Access-Control-Allow-Origin": "*", "Content-Disposition": 'attachment; filename="dataset.csv"' },
       });
     }
 
@@ -1074,8 +1194,7 @@ export default {
     }
 
     if (method === "POST" && path === "/api/robots/check") {
-      const info = await checkRobots(bodyPayload.url || "");
-      return jsonResp(200, info);
+      return jsonResp(200, await checkRobots(bodyPayload.url || ""));
     }
 
     if (method === "POST" && path === "/api/article/extract") {
@@ -1090,23 +1209,23 @@ export default {
         const article = extractArticleReader(fetched.body, targetUrl);
         let saved = null;
         if (bodyPayload.save_to_db) {
-          let arc = DB.sources.find((s) => s.name === "Arsip Salinan Artikel");
+          let arc = await db.prepare("SELECT * FROM sources WHERE name = 'Arsip Salinan Artikel'").first();
           if (!arc) {
-            arc = { id: DB.nextSourceId++, name: "Arsip Salinan Artikel", target_url: article.url, source_type: "article", robots_status: robots.status, fields: [], cleaning_config: {}, created_at: nowIso() };
-            DB.sources.unshift(arc);
+            const created = await createSourceD1(db, { name: "Arsip Salinan Artikel", target_url: article.url, source_type: "article" }, robots);
+            arc = { id: created.id, name: created.name };
           }
           const recHash = await sha256Short(article.url);
-          DB.items.unshift({
-            id: DB.nextItemId++,
-            source_id: arc.id,
-            source_name: arc.name,
-            record_hash: recHash,
-            item_url: article.url,
-            raw_data: { source_url: targetUrl, html_length: fetched.body.length },
-            cleaned_data: { title: article.title, author: article.author, word_count: article.word_count, content: article.plain_text, url: article.url },
-            changes: [{ field: "content", before: `${fetched.body.length} karakter HTML`, after: `${article.word_count} kata bersih` }],
-            collected_at: nowIso(),
-          });
+          const cleanJson = JSON.stringify({ title: article.title, author: article.author, word_count: article.word_count, content: article.plain_text, url: article.url });
+          const rawJson = JSON.stringify({ source_url: targetUrl, html_length: fetched.body.length });
+          const chgJson = JSON.stringify([{ field: "content", before: `${fetched.body.length} karakter HTML`, after: `${article.word_count} kata bersih` }]);
+          await db
+            .prepare(
+              `INSERT INTO collected_items (source_id, source_name, record_hash, item_url, raw_data_json, cleaned_data_json, changes_json, collected_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(source_id, record_hash) DO UPDATE SET cleaned_data_json = excluded.cleaned_data_json, collected_at = excluded.collected_at`
+            )
+            .bind(arc.id, arc.name, recHash, article.url, rawJson, cleanJson, chgJson, nowIso())
+            .run();
           saved = { inserted: 1, source_id: arc.id };
         }
         return jsonResp(200, { ok: true, blocked_by_robots: false, robots, article, saved });
@@ -1141,88 +1260,79 @@ export default {
 
     if (method === "POST" && path === "/api/sources") {
       const robots = await checkRobots(bodyPayload.target_url || "");
-      const created = {
-        id: DB.nextSourceId++,
-        name: (bodyPayload.name || "Sumber Baru").trim(),
-        target_url: (bodyPayload.target_url || "").trim(),
-        source_type: bodyPayload.source_type || "auto",
-        item_selector: bodyPayload.item_selector || "",
-        next_page_selector: bodyPayload.next_page_selector || "",
-        max_pages: Number(bodyPayload.max_pages || 1),
-        rate_limit_ms: Number(bodyPayload.rate_limit_ms || 800),
-        fields: bodyPayload.fields || [],
-        cleaning_config: bodyPayload.cleaning_config || {},
-        robots_status: robots.status,
-        robots_crawl_delay: robots.crawl_delay,
-        created_at: nowIso(),
-      };
-      DB.sources.unshift(created);
+      const created = await createSourceD1(db, bodyPayload, robots);
       return jsonResp(201, { source: created, robots });
     }
 
     const mRun = path.match(/^\/api\/sources\/(\d+)\/run$/);
     if (method === "POST" && mRun) {
-      const runRecord = await executeRun(Number(mRun[1]), "manual");
+      const runRecord = await executeRunD1(db, Number(mRun[1]), "manual");
       return jsonResp(200, { run: runRecord });
     }
 
     const mSrc = path.match(/^\/api\/sources\/(\d+)$/);
     if (method === "PUT" && mSrc) {
-      const idx = DB.sources.findIndex((s) => s.id === Number(mSrc[1]));
-      if (idx === -1) return jsonResp(404, { error: "Sumber tidak ditemukan" });
-      DB.sources[idx] = { ...DB.sources[idx], ...bodyPayload };
-      return jsonResp(200, { source: DB.sources[idx] });
+      const sid = Number(mSrc[1]);
+      const robots = await checkRobots(bodyPayload.target_url || "");
+      await db
+        .prepare(
+          `UPDATE sources SET name = ?, target_url = ?, source_type = ?, item_selector = ?, next_page_selector = ?, max_pages = ?, rate_limit_ms = ?, fields_json = ?, cleaning_config_json = ?, robots_status = ?, robots_crawl_delay = ? WHERE id = ?`
+        )
+        .bind(
+          (bodyPayload.name || "").trim(),
+          (bodyPayload.target_url || "").trim(),
+          bodyPayload.source_type || "auto",
+          bodyPayload.item_selector || "",
+          bodyPayload.next_page_selector || "",
+          Number(bodyPayload.max_pages || 1),
+          Number(bodyPayload.rate_limit_ms || 800),
+          JSON.stringify(bodyPayload.fields || []),
+          JSON.stringify(bodyPayload.cleaning_config || {}),
+          robots.status,
+          robots.crawl_delay ?? null,
+          sid
+        )
+        .run();
+      const row = await db.prepare("SELECT * FROM sources WHERE id = ?").bind(sid).first();
+      return jsonResp(200, { source: hydrateSource(row) });
     }
     if (method === "DELETE" && mSrc) {
       const sid = Number(mSrc[1]);
-      DB.sources = DB.sources.filter((s) => s.id !== sid);
-      DB.schedules = DB.schedules.filter((s) => s.source_id !== sid);
-      DB.items = DB.items.filter((i) => i.source_id !== sid);
+      await db.batch([
+        db.prepare("DELETE FROM sources WHERE id = ?").bind(sid),
+        db.prepare("DELETE FROM schedules WHERE source_id = ?").bind(sid),
+        db.prepare("DELETE FROM collected_items WHERE source_id = ?").bind(sid),
+        db.prepare("DELETE FROM scrape_runs WHERE source_id = ?").bind(sid),
+      ]);
       return jsonResp(200, { deleted: true });
     }
 
     if (method === "POST" && path === "/api/schedules") {
       const sid = Number(bodyPayload.source_id);
-      const src = DB.sources.find((s) => s.id === sid);
-      if (!src) return jsonResp(404, { error: "Sumber tidak ditemukan" });
-      const mins = Number(bodyPayload.interval_minutes || 30);
-      const nextIso = bodyPayload.enabled !== false ? new Date(Date.now() + mins * 60000).toISOString() : null;
-      const existing = DB.schedules.find((s) => s.source_id === sid);
-      if (existing) {
-        Object.assign(existing, {
-          enabled: bodyPayload.enabled !== false,
-          schedule_type: bodyPayload.schedule_type || "interval",
-          cron_expr: bodyPayload.cron_expr || "0 */6 * * *",
-          interval_minutes: mins,
-          next_run_at: nextIso,
-        });
-        return jsonResp(200, { schedule: existing });
-      }
-      const created = {
-        id: DB.nextScheduleId++,
-        source_id: sid,
-        source_name: src.name,
-        target_url: src.target_url,
-        enabled: bodyPayload.enabled !== false,
-        schedule_type: bodyPayload.schedule_type || "interval",
-        cron_expr: bodyPayload.cron_expr || "0 */6 * * *",
-        interval_minutes: mins,
-        last_run_at: null,
-        next_run_at: nextIso,
-      };
-      DB.schedules.push(created);
-      return jsonResp(200, { schedule: created });
+      const mins = Math.max(1, Number(bodyPayload.interval_minutes || 30));
+      const enabled = bodyPayload.enabled !== false ? 1 : 0;
+      const nextIso = enabled ? new Date(Date.now() + mins * 60000).toISOString() : null;
+      await db
+        .prepare(
+          `INSERT INTO schedules (source_id, enabled, schedule_type, cron_expr, interval_minutes, next_run_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(source_id) DO UPDATE SET enabled = excluded.enabled, schedule_type = excluded.schedule_type, cron_expr = excluded.cron_expr, interval_minutes = excluded.interval_minutes, next_run_at = excluded.next_run_at`
+        )
+        .bind(sid, enabled, bodyPayload.schedule_type || "interval", bodyPayload.cron_expr || "0 */6 * * *", mins, nextIso)
+        .run();
+      const row = await db.prepare("SELECT * FROM schedules WHERE source_id = ?").bind(sid).first();
+      return jsonResp(200, { schedule: { ...row, enabled: Boolean(row.enabled) } });
     }
 
     const mSch = path.match(/^\/api\/schedules\/(\d+)$/);
     if (method === "DELETE" && mSch) {
-      DB.schedules = DB.schedules.filter((s) => s.id !== Number(mSch[1]));
+      await db.prepare("DELETE FROM schedules WHERE id = ?").bind(Number(mSch[1])).run();
       return jsonResp(200, { deleted: true });
     }
 
     const mItem = path.match(/^\/api\/items\/(\d+)$/);
     if (method === "DELETE" && mItem) {
-      DB.items = DB.items.filter((i) => i.id !== Number(mItem[1]));
+      await db.prepare("DELETE FROM collected_items WHERE id = ?").bind(Number(mItem[1])).run();
       return jsonResp(200, { deleted: true });
     }
 

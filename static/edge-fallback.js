@@ -890,7 +890,10 @@
       }
       return res;
     } catch (err) {
-      if (isRelativeApi) return handleLocalApi(urlStr, init);
+      if (urlStr.includes("/api/")) {
+        const parsed = new URL(urlStr, window.location.origin);
+        return handleLocalApi(parsed.pathname + parsed.search, init);
+      }
       throw err;
     }
   };
